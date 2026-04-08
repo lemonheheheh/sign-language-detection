@@ -3,7 +3,7 @@ import numpy as np
 import mediapipe as mp
 from tensorflow.keras.models import load_model
 
-actions = np.array(['hello', 'thanks', 'iloveyou'])  # must match
+actions = np.array(['help', 'see you later', 'i love you', 'absolute cinema', '67'])  # must match
 model = load_model('sign_model.h5')
 sequence_length = 30
 threshold = 0.7  # confidence needed before displaying

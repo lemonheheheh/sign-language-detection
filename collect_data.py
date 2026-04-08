@@ -4,10 +4,10 @@ import os
 import mediapipe as mp
 
 # ---- SETTINGS - CHANGE THESE ----
-actions = np.array(['help', 'see you later', 'thank you', 'i love you', 'absolute cinema'])
+actions = np.array(['67'])
 no_sequences = 15
 sequence_length = 30
-start_folder = 0     # change
+start_folder = 60   # change
 DATA_PATH = 'MP_Data'
 # ----------------------------------
 

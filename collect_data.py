@@ -4,7 +4,7 @@ import os
 import mediapipe as mp
 
 # ---- SETTINGS - CHANGE THESE ----
-actions = np.array(['67'])
+actions = np.array(['jojo'])
 no_sequences = 15
 sequence_length = 30
 start_folder = 60   # change

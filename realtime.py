@@ -3,27 +3,38 @@ import numpy as np
 import mediapipe as mp
 from tensorflow.keras.models import load_model
 
-
+# ---------------- PARTICLES ----------------
 particles = []
 FINGERTIPS = [4, 8, 12, 16, 20]
 
 class Particle:
     def __init__(self, x, y):
         self.pos = np.array([x, y], dtype=float)
-        self.vel = np.random.randn(2) * 1.5
+        self.vel = np.array([
+            np.random.randn() * 1.5,
+            -np.random.rand() * 2.5  # float upward
+        ])
         self.life = np.random.randint(10, 25)
-        self.color = tuple(np.random.randint(150, 255, size=3).tolist())
+
+        colors = [
+            (255, 100, 255),
+            (100, 255, 255),
+            (255, 255, 100),
+            (255, 150, 50),
+        ]
+        self.color = colors[np.random.randint(0, len(colors))]
 
 def spawn_sparkles(x, y, frame):
     img_x = int(x * frame.shape[1])
     img_y = int(y * frame.shape[0])
-    for _ in range(40):  # burst effect
+    for _ in range(40):
         particles.append(Particle(img_x, img_y))
 
 def spawn_trail_particles(results, image):
-    if results.right_hand_landmarks:
-        h, w, _ = image.shape
+    h, w, _ = image.shape
 
+    # RIGHT HAND
+    if results.right_hand_landmarks:
         for idx in FINGERTIPS:
             lm = results.right_hand_landmarks.landmark[idx]
             x = int(lm.x * w)
@@ -32,17 +43,27 @@ def spawn_trail_particles(results, image):
             for _ in range(4):
                 particles.append(Particle(x, y))
 
+    # LEFT HAND
+    if results.left_hand_landmarks:
+        for idx in FINGERTIPS:
+            lm = results.left_hand_landmarks.landmark[idx]
+            x = int(lm.x * w)
+            y = int(lm.y * h)
 
+            for _ in range(4):
+                particles.append(Particle(x, y))
+
+# ---------------- MODEL ----------------
 actions = np.array([
     'help', 'see you later', 'i love you',
-    'absolute cinema', '67', 'please', 'jojo', 'magic', 'hello','horse'
+    'absolute cinema', '67', 'please', 'jojo', 'magic', 'hello', 'horse'
 ])
 
 model = load_model('sign_model.h5')
 sequence_length = 30
 threshold = 0.8
 
-
+# ---------------- MEDIAPIPE ----------------
 mp_holistic = mp.solutions.holistic
 mp_drawing = mp.solutions.drawing_utils
 
@@ -69,12 +90,29 @@ def extract_keypoints(results):
 
     return np.concatenate([pose, lh, rh])
 
-def normalize_keypoints(keypoints):
-    mean = np.mean(keypoints)
-    std = np.std(keypoints) + 1e-6
-    return (keypoints - mean) / std
+# ---------------- PREPROCESSING (MATCH TRAINING) ----------------
+def make_relative(keypoints):
+    pose = keypoints[:33*4]
+    lh = keypoints[33*4:33*4 + 21*3]
+    rh = keypoints[33*4 + 21*3:]
 
+    lh = lh.reshape(21, 3)
+    rh = rh.reshape(21, 3)
 
+    if np.any(lh):
+        lh = lh - lh[0]
+    if np.any(rh):
+        rh = rh - rh[0]
+
+    return np.concatenate([pose, lh.flatten(), rh.flatten()])
+
+def normalize_sequence(sequence):
+    sequence = np.array(sequence)
+    mean = np.mean(sequence)
+    std = np.std(sequence) + 1e-6
+    return (sequence - mean) / std
+
+# ---------------- MAIN ----------------
 sequence = []
 sentence = []
 predictions = []
@@ -94,19 +132,24 @@ with mp_holistic.Holistic(
 
         image, results = mediapipe_detection(frame, holistic)
 
-
+        # Draw landmarks
         mp_drawing.draw_landmarks(image, results.left_hand_landmarks, mp_holistic.HAND_CONNECTIONS)
         mp_drawing.draw_landmarks(image, results.right_hand_landmarks, mp_holistic.HAND_CONNECTIONS)
 
+        # -------- PREPROCESS --------
+        keypoints = extract_keypoints(results)
+        keypoints = make_relative(keypoints)
 
-        keypoints = normalize_keypoints(extract_keypoints(results))
         sequence.append(keypoints)
         sequence = sequence[-sequence_length:]
 
         detected_action = "NONE"
 
+        # -------- PREDICTION --------
         if len(sequence) == sequence_length:
-            res = model.predict(np.expand_dims(sequence, axis=0), verbose=0)[0]
+            input_seq = normalize_sequence(sequence)
+
+            res = model.predict(np.expand_dims(input_seq, axis=0), verbose=0)[0]
             pred_class = np.argmax(res)
             confidence = res[pred_class]
 
@@ -127,17 +170,26 @@ with mp_holistic.Holistic(
                 else:
                     sentence = ["NONE"]
 
-
+        # -------- MAGIC EFFECTS --------
         if detected_action == "magic":
             spawn_trail_particles(results, image)
+
             if last_action != "magic":
+                # RIGHT HAND BURST
                 if results.right_hand_landmarks:
                     x = np.mean([lm.x for lm in results.right_hand_landmarks.landmark])
                     y = np.mean([lm.y for lm in results.right_hand_landmarks.landmark])
                     spawn_sparkles(x, y, image)
 
+                # LEFT HAND BURST
+                if results.left_hand_landmarks:
+                    x = np.mean([lm.x for lm in results.left_hand_landmarks.landmark])
+                    y = np.mean([lm.y for lm in results.left_hand_landmarks.landmark])
+                    spawn_sparkles(x, y, image)
+
         last_action = detected_action
 
+        overlay = image.copy()
 
         for p in particles:
             p.pos += p.vel
@@ -146,11 +198,17 @@ with mp_holistic.Holistic(
             alpha = p.life / 25
             size = max(2, int(6 * alpha))
 
+            # main particle
             cv2.circle(image, tuple(p.pos.astype(int)), size, p.color, -1)
+
+            # glow
+            cv2.circle(overlay, tuple(p.pos.astype(int)), size * 3, p.color, -1)
+
+        image = cv2.addWeighted(overlay, 0.4, image, 0.6, 0)
 
         particles[:] = [p for p in particles if p.life > 0]
 
-
+        # -------- UI --------
         cv2.rectangle(image, (0, 0), (1000, 40), (245, 117, 16), -1)
         cv2.putText(
             image,

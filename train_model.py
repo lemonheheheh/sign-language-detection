@@ -8,7 +8,7 @@ from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import LSTM, Dense, Dropout
 from tensorflow.keras.callbacks import EarlyStopping
 
-
+# ---------------- SETTINGS ----------------
 actions = np.array([
     'help', 'see you later', 'i love you',
     'absolute cinema', '67', 'please', 'jojo', 'magic','hello','horse'
@@ -17,16 +17,40 @@ actions = np.array([
 sequence_length = 30
 DATA_PATH = 'MP_Data'
 
+# ---------------- PREPROCESSING ----------------
+
+def make_relative(keypoints):
+    """
+    Make hand keypoints relative to wrist (removes position dependency)
+    """
+    pose = keypoints[:33*4]
+    lh = keypoints[33*4:33*4 + 21*3]
+    rh = keypoints[33*4 + 21*3:]
+
+    # reshape hands
+    lh = lh.reshape(21, 3)
+    rh = rh.reshape(21, 3)
+
+    # subtract wrist (index 0)
+    if np.any(lh):
+        lh = lh - lh[0]
+    if np.any(rh):
+        rh = rh - rh[0]
+
+    return np.concatenate([pose, lh.flatten(), rh.flatten()])
 
 
+def normalize_sequence(sequence):
+    """
+    Normalize across FULL sequence (better for LSTM)
+    """
+    sequence = np.array(sequence)
+    mean = np.mean(sequence)
+    std = np.std(sequence) + 1e-6
+    return (sequence - mean) / std
 
-def normalize_keypoints(keypoints):
-    mean = np.mean(keypoints)
-    std = np.std(keypoints) + 1e-6
-    return (keypoints - mean) / std
 
-
-
+# ---------------- LOAD DATA ----------------
 sequences, labels = [], []
 label_map = {label: num for num, label in enumerate(actions)}
 
@@ -39,13 +63,17 @@ for action in actions:
 
     for sequence in np.array(os.listdir(action_path)).astype(int):
         window = []
+
         for frame_num in range(sequence_length):
             res = np.load(os.path.join(action_path, str(sequence), f"{frame_num}.npy"))
 
-
-            res = normalize_keypoints(res)
+            # 🔥 NEW: make relative
+            res = make_relative(res)
 
             window.append(res)
+
+        # 🔥 NEW: normalize entire sequence
+        window = normalize_sequence(window)
 
         sequences.append(window)
         labels.append(label_map[action])
@@ -55,9 +83,10 @@ labels_array = np.array(labels)
 
 print(f"Data shape: {X.shape}")
 
-
+# ---------------- SHUFFLE ----------------
 X, labels_array = shuffle(X, labels_array, random_state=42)
 
+# ---------------- SPLIT ----------------
 X_train, X_test, y_train_labels, y_test_labels = train_test_split(
     X,
     labels_array,
@@ -66,9 +95,11 @@ X_train, X_test, y_train_labels, y_test_labels = train_test_split(
     random_state=42
 )
 
+# ---------------- ONE HOT ----------------
 y_train = to_categorical(y_train_labels)
 y_test = to_categorical(y_test_labels)
 
+# ---------------- CLASS WEIGHTS ----------------
 class_weights_array = compute_class_weight(
     class_weight='balanced',
     classes=np.unique(y_train_labels),
@@ -78,6 +109,7 @@ class_weights_array = compute_class_weight(
 class_weights = dict(zip(np.unique(y_train_labels), class_weights_array))
 print("Class weights:", class_weights)
 
+# ---------------- MODEL ----------------
 model = Sequential([
     LSTM(64, return_sequences=True, input_shape=(sequence_length, X.shape[2])),
     Dropout(0.2),
@@ -98,7 +130,7 @@ model.compile(
     metrics=['categorical_accuracy']
 )
 
-# -------- TRAINING ------------------------
+# ---------------- TRAIN ----------------
 early_stop = EarlyStopping(
     monitor='val_loss',
     patience=20,
@@ -114,11 +146,11 @@ model.fit(
     class_weight=class_weights
 )
 
-
+# ---------------- SAVE ----------------
 model.save('sign_model.h5')
 print("Model saved!")
 
-
+# ---------------- EVAL ----------------
 from sklearn.metrics import accuracy_score, confusion_matrix
 
 yhat = np.argmax(model.predict(X_test), axis=1)
@@ -127,6 +159,7 @@ ytrue = np.argmax(y_test, axis=1)
 print(f"Accuracy: {accuracy_score(ytrue, yhat)}")
 print(f"Confusion matrix:\n{confusion_matrix(ytrue, yhat)}")
 
+# ---------------- DATA CHECK ----------------
 print("\n--- DATA DISTRIBUTION ---")
 for action in actions:
     try:

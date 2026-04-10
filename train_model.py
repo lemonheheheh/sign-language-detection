@@ -8,28 +8,25 @@ from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import LSTM, Dense, Dropout
 from tensorflow.keras.callbacks import EarlyStopping
 
-# ---------------- SETTINGS ----------------
+
 actions = np.array([
     'help', 'see you later', 'i love you',
-    'absolute cinema', '67', 'please', 'jojo'
+    'absolute cinema', '67', 'please', 'jojo', 'magic','hello','horse'
 ])
 
 sequence_length = 30
 DATA_PATH = 'MP_Data'
 
 
-# -----------------------------------------
 
-# -------- NORMALIZATION FUNCTION ----------
+
 def normalize_keypoints(keypoints):
     mean = np.mean(keypoints)
     std = np.std(keypoints) + 1e-6
     return (keypoints - mean) / std
 
 
-# -----------------------------------------
 
-# -------- LOAD DATA -----------------------
 sequences, labels = [], []
 label_map = {label: num for num, label in enumerate(actions)}
 
@@ -45,7 +42,7 @@ for action in actions:
         for frame_num in range(sequence_length):
             res = np.load(os.path.join(action_path, str(sequence), f"{frame_num}.npy"))
 
-            # ✅ normalize each frame
+
             res = normalize_keypoints(res)
 
             window.append(res)
@@ -58,10 +55,9 @@ labels_array = np.array(labels)
 
 print(f"Data shape: {X.shape}")
 
-# -------- SHUFFLE -------------------------
+
 X, labels_array = shuffle(X, labels_array, random_state=42)
 
-# -------- TRAIN TEST SPLIT (STRATIFIED) ---
 X_train, X_test, y_train_labels, y_test_labels = train_test_split(
     X,
     labels_array,
@@ -70,11 +66,9 @@ X_train, X_test, y_train_labels, y_test_labels = train_test_split(
     random_state=42
 )
 
-# Convert to categorical AFTER split
 y_train = to_categorical(y_train_labels)
 y_test = to_categorical(y_test_labels)
 
-# -------- CLASS WEIGHTS -------------------
 class_weights_array = compute_class_weight(
     class_weight='balanced',
     classes=np.unique(y_train_labels),
@@ -84,7 +78,6 @@ class_weights_array = compute_class_weight(
 class_weights = dict(zip(np.unique(y_train_labels), class_weights_array))
 print("Class weights:", class_weights)
 
-# -------- MODEL ---------------------------
 model = Sequential([
     LSTM(64, return_sequences=True, input_shape=(sequence_length, X.shape[2])),
     Dropout(0.2),
@@ -121,11 +114,11 @@ model.fit(
     class_weight=class_weights
 )
 
-# -------- SAVE MODEL ----------------------
+
 model.save('sign_model.h5')
 print("Model saved!")
 
-# -------- EVALUATION ----------------------
+
 from sklearn.metrics import accuracy_score, confusion_matrix
 
 yhat = np.argmax(model.predict(X_test), axis=1)
@@ -134,7 +127,6 @@ ytrue = np.argmax(y_test, axis=1)
 print(f"Accuracy: {accuracy_score(ytrue, yhat)}")
 print(f"Confusion matrix:\n{confusion_matrix(ytrue, yhat)}")
 
-# -------- DATA CHECK ----------------------
 print("\n--- DATA DISTRIBUTION ---")
 for action in actions:
     try:

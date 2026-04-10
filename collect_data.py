@@ -3,13 +3,13 @@ import numpy as np
 import os
 import mediapipe as mp
 
-# ---- SETTINGS - CHANGE THESE ----
-actions = np.array(['jojo'])
+
+actions = np.array(['horse'])
 no_sequences = 15
 sequence_length = 30
-start_folder = 60   # change
+start_folder = 120
 DATA_PATH = 'MP_Data'
-# ----------------------------------
+
 
 mp_holistic = mp.solutions.holistic
 mp_drawing = mp.solutions.drawing_utils
@@ -33,7 +33,7 @@ def extract_keypoints(results):
     rh = np.array([[res.x, res.y, res.z] for res in results.right_hand_landmarks.landmark]).flatten() if results.right_hand_landmarks else np.zeros(21*3)
     return np.concatenate([pose, lh, rh])  # no face = 258 features, faster to train
 
-# Create folders
+
 for action in actions:
     for sequence in range(start_folder, start_folder + no_sequences):
         os.makedirs(os.path.join(DATA_PATH, action, str(sequence)), exist_ok=True)
